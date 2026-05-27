@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản lý Người dùng</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Segoe UI', sans-serif; padding: 20px; background: #f5f5f5; }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .error-banner { background: #fee; color: #c00; padding: 10px; margin-bottom: 20px; border-radius: 4px; border: 1px solid #fcc; }
+        table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background: #4CAF50; color: white; }
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; }
+        .modal-content { background: white; padding: 25px; border-radius: 8px; width: 400px; }
+        input { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ddd; border-radius: 4px; }
+        .error-text { color: red; font-size: 12px; }
+        @media (max-width: 768px) { table { display: block; overflow-x: auto; } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        function App() {
+            const [users, setUsers] = useState([]);
+            const [page, setPage] = useState(1);
+            const [limit, setLimit] = useState(5);
+            const [search, setSearch] = useState("");
+            const [totalPages, setTotalPages] = useState(0);
+            const [showModal, setShowModal] = useState(false);
+            const [editingUser, setEditingUser] = useState(null);
+            const [connError, setConnError] = useState(false);
+
+            const fetchUsers = () => {
+                fetch(`http://localhost:3001/api/users?page=${page}&limit=${limit}&search=${search}`)
+                    .then(res => res.json())
+                    .then(data => {
+                        setUsers(data.data);
+                        setTotalPages(data.totalPages);
+                        setConnError(false);
+                    })
+                    .catch(() => setConnError(true));
+            };
+
+            useEffect(() => { fetchUsers(); }, [page, limit, search]);
+
+            const handleDelete = (id) => {
+                if (window.confirm("Xác nhận xóa?")) {
+                    fetch(`http://localhost:3001/api/users/${id}`, { method: 'DELETE' })
+                        .then(() => fetchUsers());
+                }
+            };
+
+            return (
+                <div className="container">
+                    <h1>Quản lý người dùng</h1>
+                    {connError && <div className="error-banner">Không thể kết nối đến Backend!</div>}
+                    <input type="text" placeholder="Tìm kiếm..." onChange={(e) => setSearch(e.target.value)} />
+                    <button onClick={() => { setEditingUser(null); setShowModal(true); }}>Thêm người dùng</button>
+                    <table>
+                        <thead>
+                            <tr><th>STT</th><th>Họ tên</th><th>Tuổi</th><th>Email</th><th>Thao tác</th></tr>
+                        </thead>
+                        <tbody>
+                            {users.map((u, i) => (
+                                <tr key={u._id}>
+                                    <td>{(page - 1) * limit + i + 1}</td>
+                                    <td>{u.name}</td><td>{u.age}</td><td>{u.email}</td>
+                                    <td>
+                                        <button onClick={() => { setEditingUser(u); setShowModal(true); }}>Sửa</button>
+                                        <button onClick={() => handleDelete(u._id)}>Xóa</button>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    <div>
+                        <button disabled={page === 1} onClick={() => setPage(page - 1)}>Prev</button>
+                        <span> Trang {page}/{totalPages || 1} </span>
+                        <button disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Next</button>
+                        <select value={limit} onChange={(e) => { setLimit(Number(e.target.value)); setPage(1); }}>
+                            <option value="3">3</option><option value="5">5</option><option value="10">10</option>
+                        </select>
+                    </div>
+                    {showModal && <UserModal user={editingUser} onClose={() => setShowModal(false)} onSave={() => { fetchUsers(); setShowModal(false); }} />}
+                </div>
+            );
+        }
+
+        function UserModal({ user, onClose, onSave }) {
+            const [formData, setFormData] = useState(user || { name: "", age: "", email: "", address: "" });
+            const [errs, setErrs] = useState({});
+
+            const handleSubmit = () => {
+                fetch(user ? `http://localhost:3001/api/users/${user._id}` : 'http://localhost:3001/api/users', {
+                    method: user ? 'PUT' : 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(formData)
+                })
+                .then(async res => {
+                    const data = await res.json();
+                    if (!res.ok) alert(data.error); else onSave();
+                })
+                .catch(() => alert("Không kết nối được cơ sở dữ liệu"));
+            };
+
+            return (
+                <div className="modal-overlay">
+                    <div className="modal-content">
+                        <h3>{user ? "Sửa" : "Thêm"}</h3>
+                        <input placeholder="Tên" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} />
+                        <input type="number" placeholder="Tuổi" value={formData.age} onChange={e => setFormData({ ...formData, age: e.target.value })} />
+                        <input placeholder="Email" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} />
+                        <button onClick={handleSubmit}>Lưu</button>
+                        <button onClick={onClose}>Hủy</button>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+    </script>
+</body>
+</html>
